@@ -135,7 +135,7 @@ init_improved_cb( struct draughtboard *db )
   }
   for( int mu = 0 ; mu < ND ; mu++ ) {
     if( Latt.dims[mu]%4 != 0 ) {
-      fprintf( stderr , "[DB] Unsuitable lattice dimension [mu = %zu] hit %zu\n" , mu , Latt.dims[mu] ) ;
+      fprintf( stderr , "[DB] Unsuitable lattice dimension [mu = %d] hit %zu\n" , mu , Latt.dims[mu] ) ;
       fprintf( stderr , "[DB] Must be a multiple of four\n" ) ;
       return GLU_FAILURE ;
     }  

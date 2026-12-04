@@ -76,8 +76,6 @@ compute_Qsusc_step( struct site *__restrict lat ,
     }
     //
   }
-
- memfree :
   
   if( CUTINFO.dir == TOPOLOGICAL_MOMENTS ) {
 

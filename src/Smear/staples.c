@@ -238,9 +238,9 @@ all_staples_improve( GLU_complex stap[ NCNC ] ,
       register const size_t bb2 = lat[ bb1 ].back[nu] ; 
       multab_dagdag_suNC( a , lat[ bb1 ].O[mu] , lat[ bb2 ].O[nu] ) ; 
       multab_suNC( b , a , lat[ bb2 ].O[mu] ) ; 
-      const register size_t bb3 = lat[ bb2 ].neighbor[mu] ; 
+      register const size_t bb3 = lat[ bb2 ].neighbor[mu] ; 
       multab_suNC( a , b , lat[ bb3 ].O[mu] ) ; 
-      const register size_t bb4 = lat[ bb3 ].neighbor[mu] ; 
+      register const size_t bb4 = lat[ bb3 ].neighbor[mu] ; 
       multab_suNC( b , a , lat[ bb4 ].O[nu] ) ; 
       multab_dag_suNC( a , b , lat[i].O[mu] ) ; 
       exact_log_slow( b , a ) ; 
