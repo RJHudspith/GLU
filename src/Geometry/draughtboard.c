@@ -130,14 +130,15 @@ int
 init_improved_cb( struct draughtboard *db )
 {
   if( ND != 4 ) {
-    fprintf( stderr , "Improved rectangle actions not implemented for Nd!=4\n" ) ;
+    fprintf( stderr , "[DB] Improved rectangle actions not implemented for Nd!=4\n" ) ;
     return GLU_FAILURE ;
   }
   for( int mu = 0 ; mu < ND ; mu++ ) {
-    if( (Latt.dims[mu]%4 == 0 && Latt.dims[mu] >=4) ) {
-      fprintf( stderr , "Unsuitable lattice dimension hit %zu\n" , Latt.dims[mu] ) ;
+    if( Latt.dims[mu]%4 != 0 ) {
+      fprintf( stderr , "[DB] Unsuitable lattice dimension [mu = %zu] hit %zu\n" , mu , Latt.dims[mu] ) ;
+      fprintf( stderr , "[DB] Must be a multiple of four\n" ) ;
       return GLU_FAILURE ;
-    }
+    }  
   }
 #ifdef SYMANZIK_ONE_LOOP
   assert( true ) ;
@@ -190,7 +191,7 @@ init_improved_cb( struct draughtboard *db )
 	off[ mu ] = 0 ; off[ orth ] = 1 ;
 	break ;
       }
-      fprintf( stdout , "mu == %zu || leaf[%zu] = ( " , mu , phase ) ;
+      fprintf( stdout , "[DB] mu == %zu || leaf[%zu] = ( " , mu , phase ) ;
       size_t counter = 0 ;
       for( size_t outer = 0 ; outer < 2*multipliers[orth] ; outer++ ) {
 	if( outer == 0 ) {
@@ -207,7 +208,7 @@ init_improved_cb( struct draughtboard *db )
 	}
       }
       fprintf( stdout , ")\n" ) ;
-      fprintf( stdout , "Counter ---> %zu\n" , counter ) ;
+      fprintf( stdout , "[DB] Counter ---> %zu\n" , counter ) ;
     }
     size_t d[2] = {} , counter = 0;
     for( size_t nu = 1 ; nu < ND ; nu++ ) {
@@ -215,7 +216,7 @@ init_improved_cb( struct draughtboard *db )
 	d[counter++] = nu ; 
       }
     }
-    fprintf( stdout , "Ortho dirs == %zu %zu %zu\n\n" , orth , d[0] , d[1] ) ;
+    fprintf( stdout , "[DB] Ortho dirs == %zu %zu %zu\n\n" , orth , d[0] , d[1] ) ;
     
     for( size_t phase = 0 ; phase < 4 ; phase++ ) {
       const size_t idx = phase + 4*mu ;
