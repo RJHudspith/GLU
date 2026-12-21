@@ -36,6 +36,79 @@ extern const double W0_STOP ;
 extern const double T0_STOP ;
 
 /**
+   @def WFLOW_MAX_SCALES
+   @brief maximum number of t_0 or w_0 reference values in the input file
+ */
+#define WFLOW_MAX_SCALES (32)
+
+/**
+   @fn void set_wflow_scales( const double *t0s , const size_t nt0 , const double *w0s , const size_t nw0 )
+   @brief set the t^2<E> (t_0) and w(t) (w_0) reference values the scales are computed at
+   a length of zero gives the default of the single value T0_STOP (W0_STOP)
+ */
+void
+set_wflow_scales( const double *t0s , const size_t nt0 ,
+		  const double *w0s , const size_t nw0 ) ;
+
+/**
+   @fn const double *wflow_t0s( size_t *n )
+   @brief the t_0 reference values, n is set to their number
+ */
+const double *
+wflow_t0s( size_t *n ) ;
+
+/**
+   @fn const double *wflow_w0s( size_t *n )
+   @brief the w_0 reference values, n is set to their number
+ */
+const double *
+wflow_w0s( size_t *n ) ;
+
+/**
+   @fn GLU_bool wflow_keep_going( const double wapprox , const double flow , const double wfac )
+   @brief should the flow continue? Until w(t) > wfac * max(w_0 values) and t^2<E> > 1.05 * max(t_0 values)
+ */
+GLU_bool
+wflow_keep_going( const double wapprox ,
+		  const double flow ,
+		  const double wfac ) ;
+
+/**
+   @fn void print_wflow_scales( const char *tag )
+   @brief prints the t_0 and w_0 reference values
+ */
+void
+print_wflow_scales( const char *tag ) ;
+
+/**
+   @fn void set_wflow_force( const wflow_force force )
+   @brief set which force (standard or Zeuthen) the flow routines integrate
+ */
+void
+set_wflow_force( const wflow_force force ) ;
+
+/**
+   @fn wflow_force get_wflow_force( void )
+   @brief which force the flow routines currently integrate
+ */
+wflow_force
+get_wflow_force( void ) ;
+
+/**
+   @fn const char *wflow_force_tag( const wflow_force force )
+   @brief output tag, "WFLOW" for the standard flow and "ZFLOW" for the Zeuthen flow
+ */
+const char *
+wflow_force_tag( const wflow_force force ) ;
+
+/**
+   @fn const char *wflow_tag( void )
+   @brief output tag, "WFLOW" for the standard flow and "ZFLOW" for the Zeuthen flow
+ */
+const char *
+wflow_tag( void ) ;
+
+/**
    @fn int allocate_WF( struct wflow_temps *WF , const GLU_bool memcheap , const GLU_bool adaptive )
    @brief allocate the temporary arrays for the Wilson flow
    @param WF :: struct with the temporary array pointers
@@ -80,13 +153,15 @@ free_WF( struct wflow_temps *WF ,
 	 const GLU_bool adaptive ) ;
 
 /**
-   @fn void print_flow( const struct wfmeas *curr , const double err , const double delta_t)
+   @fn void print_flow( const struct wfmeas *curr , const double err , const double delta_t , const wflow_force force )
    @brief prints out the flow observable information
+   @param force :: sets the output tag [WFLOW] or [ZFLOW]
  */
 void
 print_flow( const struct wfmeas *curr ,
 	    const double err ,
-	    const double delta_t) ;
+	    const double delta_t ,
+	    const wflow_force force ) ;
 
 /**
    @fn void print_GG_info( void )
@@ -105,6 +180,7 @@ print_GG_info( void ) ;
    @param W_0 :: array of wilson flow scale t( dG(t)/dt ) = W_0
    @param count :: number of measurements made
    @param is_clover :: boolean plaquette is false
+   @param force :: which flow the measurements came from, sets the output label
  */
 void
 scaleset( struct wfmeas *curr ,
@@ -113,7 +189,8 @@ scaleset( struct wfmeas *curr ,
 	  const size_t NW0 ,
 	  const double W_0[ NW0 ] ,
 	  const size_t count ,
-	  const GLU_bool is_clover ) ;
+	  const GLU_bool is_clover ,
+	  const wflow_force force ) ;
 
 /**
    @fn void second_deriv( const double flow_prev , const double flow , const double flow_next , const double t , const double delta_t )
@@ -199,6 +276,7 @@ step_distance_memcheap( struct site *__restrict lat ,
    @param delta_t :: flow increment
    @param errmax :: maximum error for this step
    @param lat :: lattice gauge fields
+   @param force :: which flow this is, sets the output tag
  */
 void
 update_meas_list( struct wfmeas *head ,
@@ -208,6 +286,33 @@ update_meas_list( struct wfmeas *head ,
 		  const double t ,
 		  const double delta_t ,
 		  const double errmax ,
-		  const struct site *lat ) ;
+		  const struct site *lat ,
+		  const wflow_force force ) ;
+
+/**
+   @fn void update_meas_list_quiet( struct wfmeas *head , struct wfmeas *curr , double *red , const double new_plaq , const double t , const struct site *lat )
+   @brief as update_meas_list() but does not print, used by the lockstep flows
+ */
+void
+update_meas_list_quiet( struct wfmeas *head ,
+			struct wfmeas *curr ,
+			double *red ,
+			const double new_plaq ,
+			const double t ,
+			const struct site *lat ) ;
+
+/**
+   @fn void print_flow_lockstep( const struct wfmeas *W , const GLU_bool measW , const struct wfmeas *Z , const GLU_bool measZ , const double err , const double delta_t )
+   @brief prints the Wilson and Zeuthen lockstep measurements at one flow time on one line
+   the Zeuthen values are labelled {p_z} {q_z} {Gt_z} {GtP_z}, if only one flow
+   was measured (the other has stopped) its usual [WFLOW] or [ZFLOW] line is printed
+ */
+void
+print_flow_lockstep( const struct wfmeas *W ,
+		     const GLU_bool measW ,
+		     const struct wfmeas *Z ,
+		     const GLU_bool measZ ,
+		     const double err ,
+		     const double delta_t ) ;
 
 #endif

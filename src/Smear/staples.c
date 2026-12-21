@@ -78,6 +78,191 @@ all_staples( GLU_complex stap[ NCNC ] ,
   return ;
 }
 
+// the same LW staple as all_staples_LW() with common link products factored
+// out, it reads only the gauge field and needs no extra memory.
+// For each nu the plaquette, the long-in-nu rectangle and the backward
+// long-in-mu rectangle share their last link, so (with B the backward path)
+//   up   :: [ ( c0 U_nu(x) + c1 B ) U_mu(x+nu) + c1 L ] U_nu(x+mu)^+
+//   down :: [ ( c0 U_nu(x-nu)^+ + c1 B' ) U_mu(x-nu) + c1 L' ] U_nu(x+mu-nu)
+// and every forward long-in-mu rectangle ends in U_mu(x+mu)^+, which is
+// multiplied once after summing over nu.
+// 61 multiplies per link instead of 84. Equal to all_staples_LW() up to rounding
+void
+all_staples_LW_fact( GLU_complex stap[ NCNC ] , 
+		     const struct site *__restrict lat , 
+		     const size_t i , 
+		     const size_t mu , 
+		     const size_t dir )
+{
+  const double c0 = 5.0/3.0 , c1 = -1.0/12.0 ;
+  GLU_complex a[ NCNC ] GLUalign , b[ NCNC ] GLUalign , c[ NCNC ] GLUalign ;
+  GLU_complex M[ NCNC ] GLUalign , X[ NCNC ] GLUalign ;
+  zero_mat( stap ) ; zero_mat( X ) ;
+
+  const size_t xpm = lat[i].neighbor[mu] ; // x + mu
+  const size_t xmm = lat[i].back[mu] ;     // x - mu
+  const size_t x2m = lat[xpm].neighbor[mu] ; // x + 2mu
+
+  size_t nu , k ;
+  for( nu = 0 ; nu < dir ; nu++ ) {
+    if( nu == mu ) continue ;
+    const size_t xpn    = lat[i].neighbor[nu] ;     // x + nu
+    const size_t xmn    = lat[i].back[nu] ;         // x - nu
+    const size_t x2n    = lat[xpn].neighbor[nu] ;   // x + 2nu
+    const size_t xm2n   = lat[xmn].back[nu] ;       // x - 2nu
+    const size_t xpmpn  = lat[xpm].neighbor[nu] ;   // x + mu + nu
+    const size_t xpmmn  = lat[xmn].neighbor[mu] ;   // x + mu - nu
+    const size_t xpmm2n = lat[xm2n].neighbor[mu] ;  // x + mu - 2nu
+    const size_t x2mmn  = lat[xpmmn].neighbor[mu] ; // x + 2mu - nu
+    const size_t xmmpn  = lat[xmm].neighbor[nu] ;   // x - mu + nu
+    const size_t xmmmn  = lat[xmm].back[nu] ;       // x - mu - nu
+
+    // ---- up ----
+    // B = U_mu(x-mu)^+ U_nu(x-mu) U_mu(x-mu+nu)
+    multabdag_suNC( a , lat[xmm].O[mu] , lat[xmm].O[nu] ) ;
+    multab_suNC( b , a , lat[xmmpn].O[mu] ) ;
+    for( k = 0 ; k < NCNC ; k++ ) {
+      M[k] = c0 * lat[i].O[nu][k] + c1 * b[k] ;
+    }
+    multab( c , M , lat[xpn].O[mu] ) ;
+    // L = U_nu(x) U_nu(x+nu) U_mu(x+2nu) U_nu(x+mu+nu)^+
+    multab_suNC( a , lat[i].O[nu] , lat[xpn].O[nu] ) ;
+    multab_suNC( b , a , lat[x2n].O[mu] ) ;
+    multab_dag_suNC( a , b , lat[xpmpn].O[nu] ) ;
+    for( k = 0 ; k < NCNC ; k++ ) {
+      c[k] += c1 * a[k] ;
+    }
+    multab_dag( a , c , lat[xpm].O[nu] ) ;
+    a_plus_b( stap , a ) ;
+    // forward :: U_nu(x) U_mu(x+nu) U_mu(x+mu+nu) U_nu(x+2mu)^+ [U_mu(x+mu)^+]
+    multab_suNC( a , lat[i].O[nu] , lat[xpn].O[mu] ) ;
+    multab_dag_suNC( b , lat[xpmpn].O[mu] , lat[x2m].O[nu] ) ;
+    multab_suNC( c , a , b ) ;
+    a_plus_b( X , c ) ;
+
+    // ---- down ----
+    // B' = U_mu(x-mu)^+ U_nu(x-mu-nu)^+ U_mu(x-mu-nu)
+    multab_dagdag_suNC( a , lat[xmm].O[mu] , lat[xmmmn].O[nu] ) ;
+    multab_suNC( b , a , lat[xmmmn].O[mu] ) ;
+    {
+      size_t r , s ;
+      for( r = 0 ; r < NC ; r++ ) {
+	for( s = 0 ; s < NC ; s++ ) {
+	  M[ s + NC*r ] = c0 * conj( lat[xmn].O[nu][ r + NC*s ] ) + c1 * b[ s + NC*r ] ;
+	}
+      }
+    }
+    multab( c , M , lat[xmn].O[mu] ) ;
+    // L' = U_nu(x-nu)^+ U_nu(x-2nu)^+ U_mu(x-2nu) U_nu(x+mu-2nu)
+    multab_dagdag_suNC( a , lat[xmn].O[nu] , lat[xm2n].O[nu] ) ;
+    multab_suNC( b , a , lat[xm2n].O[mu] ) ;
+    multab_suNC( a , b , lat[xpmm2n].O[nu] ) ;
+    for( k = 0 ; k < NCNC ; k++ ) {
+      c[k] += c1 * a[k] ;
+    }
+    multab( a , c , lat[xpmmn].O[nu] ) ;
+    a_plus_b( stap , a ) ;
+    // forward :: U_nu(x-nu)^+ U_mu(x-nu) U_mu(x+mu-nu) U_nu(x+2mu-nu) [U_mu(x+mu)^+]
+    multabdag_suNC( a , lat[xmn].O[nu] , lat[xmn].O[mu] ) ;
+    multab_suNC( b , lat[xpmmn].O[mu] , lat[x2mmn].O[nu] ) ;
+    multab_suNC( c , a , b ) ;
+    a_plus_b( X , c ) ;
+  }
+  multab_dag( a , X , lat[xpm].O[mu] ) ;
+  for( k = 0 ; k < NCNC ; k++ ) {
+    stap[k] += c1 * a[k] ;
+  }
+  return ;
+}
+
+// tree-level Symanzik (Luscher-Weisz) staple, c0 = 5/3 , c1 = -1/12
+// always compiled as the Zeuthen flow needs it irrespective of IMPROVED_SMEARING
+// returns the sum of staples S such that U_mu(x) S^dagger are the closed loops
+void
+all_staples_LW( GLU_complex stap[ NCNC ] , 
+		const struct site *__restrict lat , 
+		const size_t i , 
+		const size_t mu , 
+		const size_t dir )
+{
+  const double c0 = 5.0/3.0 , c1 = -1.0/12.0 ;
+  GLU_complex a[ NCNC ] GLUalign , b[ NCNC ] GLUalign ;
+  GLU_complex plaq[ NCNC ] GLUalign , rect[ NCNC ] GLUalign ;
+  zero_mat( plaq ) ; zero_mat( rect ) ;
+
+  const size_t xpm = lat[i].neighbor[mu] ; // x + mu
+  const size_t xmm = lat[i].back[mu] ;     // x - mu
+  const size_t x2m = lat[xpm].neighbor[mu] ; // x + 2mu
+
+  size_t nu ;
+  for( nu = 0 ; nu < dir ; nu++ ) {
+    if( nu == mu ) continue ;
+    const size_t xpn    = lat[i].neighbor[nu] ;     // x + nu
+    const size_t xmn    = lat[i].back[nu] ;         // x - nu
+    const size_t x2n    = lat[xpn].neighbor[nu] ;   // x + 2nu
+    const size_t xm2n   = lat[xmn].back[nu] ;       // x - 2nu
+    const size_t xpmpn  = lat[xpm].neighbor[nu] ;   // x + mu + nu
+    const size_t xpmmn  = lat[xmn].neighbor[mu] ;   // x + mu - nu
+    const size_t xpmm2n = lat[xm2n].neighbor[mu] ;  // x + mu - 2nu
+    const size_t x2mmn  = lat[xpmmn].neighbor[mu] ; // x + 2mu - nu
+    const size_t xmmpn  = lat[xmm].neighbor[nu] ;   // x - mu + nu
+    const size_t xmmmn  = lat[xmm].back[nu] ;       // x - mu - nu
+
+    // 1x1 staples, up and down
+    multabcdag_suNC( a , lat[i].O[nu] , lat[xpn].O[mu] , lat[xpm].O[nu] ) ;
+    a_plus_b( plaq , a ) ;
+    multadagbc_suNC( a , lat[xmn].O[nu] , lat[xmn].O[mu] , lat[xpmmn].O[nu] ) ;
+    a_plus_b( plaq , a ) ;
+
+    // 1x2 (long in nu) up :: U_nu(x) U_nu(x+nu) U_mu(x+2nu) U_nu(x+mu+nu)^+ U_nu(x+mu)^+
+    multab_suNC( a , lat[i].O[nu] , lat[xpn].O[nu] ) ;
+    multab_suNC( b , a , lat[x2n].O[mu] ) ;
+    multab_dag_suNC( a , b , lat[xpmpn].O[nu] ) ;
+    multab_dag_suNC( b , a , lat[xpm].O[nu] ) ;
+    a_plus_b( rect , b ) ;
+
+    // 1x2 (long in nu) down :: U_nu(x-nu)^+ U_nu(x-2nu)^+ U_mu(x-2nu) U_nu(x+mu-2nu) U_nu(x+mu-nu)
+    multab_dagdag_suNC( a , lat[xmn].O[nu] , lat[xm2n].O[nu] ) ;
+    multab_suNC( b , a , lat[xm2n].O[mu] ) ;
+    multab_suNC( a , b , lat[xpmm2n].O[nu] ) ;
+    multab_suNC( b , a , lat[xpmmn].O[nu] ) ;
+    a_plus_b( rect , b ) ;
+
+    // 2x1 (long in mu) forward up :: U_nu(x) U_mu(x+nu) U_mu(x+mu+nu) U_nu(x+2mu)^+ U_mu(x+mu)^+
+    multab_suNC( a , lat[i].O[nu] , lat[xpn].O[mu] ) ;
+    multab_suNC( b , a , lat[xpmpn].O[mu] ) ;
+    multab_dag_suNC( a , b , lat[x2m].O[nu] ) ;
+    multab_dag_suNC( b , a , lat[xpm].O[mu] ) ;
+    a_plus_b( rect , b ) ;
+
+    // 2x1 forward down :: U_nu(x-nu)^+ U_mu(x-nu) U_mu(x+mu-nu) U_nu(x+2mu-nu) U_mu(x+mu)^+
+    multabdag_suNC( a , lat[xmn].O[nu] , lat[xmn].O[mu] ) ;
+    multab_suNC( b , a , lat[xpmmn].O[mu] ) ;
+    multab_suNC( a , b , lat[x2mmn].O[nu] ) ;
+    multab_dag_suNC( b , a , lat[xpm].O[mu] ) ;
+    a_plus_b( rect , b ) ;
+
+    // 2x1 backward up :: U_mu(x-mu)^+ U_nu(x-mu) U_mu(x-mu+nu) U_mu(x+nu) U_nu(x+mu)^+
+    multabdag_suNC( a , lat[xmm].O[mu] , lat[xmm].O[nu] ) ;
+    multab_suNC( b , a , lat[xmmpn].O[mu] ) ;
+    multab_suNC( a , b , lat[xpn].O[mu] ) ;
+    multab_dag_suNC( b , a , lat[xpm].O[nu] ) ;
+    a_plus_b( rect , b ) ;
+
+    // 2x1 backward down :: U_mu(x-mu)^+ U_nu(x-mu-nu)^+ U_mu(x-mu-nu) U_mu(x-nu) U_nu(x+mu-nu)
+    multab_dagdag_suNC( a , lat[xmm].O[mu] , lat[xmmmn].O[nu] ) ;
+    multab_suNC( b , a , lat[xmmmn].O[mu] ) ;
+    multab_suNC( a , b , lat[xmn].O[mu] ) ;
+    multab_suNC( b , a , lat[xpmmn].O[nu] ) ;
+    a_plus_b( rect , b ) ;
+  }
+  size_t k ;
+  for( k = 0 ; k < NCNC ; k++ ) {
+    stap[k] = c0 * plaq[k] + c1 * rect[k] ;
+  }
+  return ;
+}
+
 // (OVER)IMPROVED STAPLES ROUTINE
 #ifdef IMPROVED_SMEARING
 
