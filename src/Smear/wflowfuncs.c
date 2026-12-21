@@ -28,9 +28,121 @@ Copyright 2013-2025 Renwick James Hudspith
 #include "projectors.h"  // stout projection
 #include "staples.h"     // computes staples
 
+// must agree with Headers/wflowfuncs.h (not included here, its older
+// prototypes of evaluate_scale and scaleset differ from this file)
+#ifndef WFLOW_MAX_SCALES
+  #define WFLOW_MAX_SCALES (32)
+#endif
+
 // controls for the wilson flow these get externed!
 const double W0_STOP = 0.1125*(NCNC-1)/(double)NC ; // BMW's choice for the W_0 parameter
 const double T0_STOP = 0.1125*(NCNC-1)/(double)NC ; // Martin Luescher's choice for the t_0 scale
+
+// the values of t^2<E> (t_0) and t d/dt t^2<E> (w_0) at which the scales are
+// determined, set from the input file (T0_SCALES and W0_SCALES), both
+// default to the single value T0_STOP (W0_STOP), which is 0.3 for SU(3)
+static double T0S[ WFLOW_MAX_SCALES ] , W0S[ WFLOW_MAX_SCALES ] ;
+static size_t NT0S = 0 , NW0S = 0 ;
+
+// set the scale lists, nt0 or nw0 of zero gives the default
+void
+set_wflow_scales( const double *t0s , const size_t nt0 ,
+		  const double *w0s , const size_t nw0 )
+{
+  size_t i ;
+  NT0S = nt0 < WFLOW_MAX_SCALES ? nt0 : WFLOW_MAX_SCALES ;
+  for( i = 0 ; i < NT0S ; i++ ) { T0S[i] = t0s[i] ; }
+  NW0S = nw0 < WFLOW_MAX_SCALES ? nw0 : WFLOW_MAX_SCALES ;
+  for( i = 0 ; i < NW0S ; i++ ) { W0S[i] = w0s[i] ; }
+  return ;
+}
+
+// the list of t_0 reference values and its length
+const double *
+wflow_t0s( size_t *n )
+{
+  if( NT0S == 0 ) { T0S[0] = T0_STOP ; *n = 1 ; return T0S ; }
+  *n = NT0S ;
+  return T0S ;
+}
+
+// the list of w_0 reference values and its length
+const double *
+wflow_w0s( size_t *n )
+{
+  if( NW0S == 0 ) { W0S[0] = W0_STOP ; *n = 1 ; return W0S ; }
+  *n = NW0S ;
+  return W0S ;
+}
+
+// largest value in a list
+static double
+list_max( const double *l , const size_t n )
+{
+  double m = l[0] ;
+  size_t i ;
+  for( i = 1 ; i < n ; i++ ) { if( l[i] > m ) m = l[i] ; }
+  return m ;
+}
+
+// keep flowing until w(t) is wfac times past the largest w_0 value and
+// t^2<E> is past the largest t_0 value (with a little room for the fit)
+GLU_bool
+wflow_keep_going( const double wapprox ,
+		  const double flow ,
+		  const double wfac )
+{
+  size_t nt , nw ;
+  const double tmax = list_max( wflow_t0s( &nt ) , nt ) ;
+  const double wmax = list_max( wflow_w0s( &nw ) , nw ) ;
+  return ( wapprox < wmax*wfac || flow < tmax*1.05 ) ? GLU_TRUE : GLU_FALSE ;
+}
+
+// print the scale lists
+void
+print_wflow_scales( const char *tag )
+{
+  size_t n , i ;
+  const double *t0s = wflow_t0s( &n ) ;
+  fprintf( stdout , "[%s] performing %zu t0-scale measurement(s) at : " , tag , n ) ;
+  for( i = 0 ; i < n ; i++ ) { fprintf( stdout , "%g " , t0s[i] ) ; }
+  const double *w0s = wflow_w0s( &n ) ;
+  fprintf( stdout , "\n[%s] performing %zu w0-scale measurement(s) at : " , tag , n ) ;
+  for( i = 0 ; i < n ; i++ ) { fprintf( stdout , "%g " , w0s[i] ) ; }
+  fprintf( stdout , "\n" ) ;
+  return ;
+}
+
+// which force the flow routines integrate, standard or Zeuthen
+static wflow_force FLOW_FORCE = WFLOW_FORCE_STANDARD ;
+
+// set the flow force
+void
+set_wflow_force( const wflow_force force )
+{
+  FLOW_FORCE = force ;
+}
+
+// get the flow force
+wflow_force
+get_wflow_force( void )
+{
+  return FLOW_FORCE ;
+}
+
+// output tag for the flow measurements so that they are grep-able
+const char *
+wflow_force_tag( const wflow_force force )
+{
+  return ( force == WFLOW_FORCE_ZEUTHEN ) ? "ZFLOW" : "WFLOW" ;
+}
+
+// output tag of the currently set flow force
+const char *
+wflow_tag( void )
+{
+  return wflow_force_tag( FLOW_FORCE ) ;
+}
 
 // shortening function needs to be out of alphabetical order because
 // it is called by flow directions
@@ -168,6 +280,198 @@ RK3step( struct wflow_temps WF ,
 	project( WF.lat2[i].O[mu] , WF.Z[i].O[mu] , lat[i].O[mu] , delta_t ) ;
 	break ;
       }
+    }
+  }
+  // copy into lat
+#pragma omp for private(i) collapse(2)
+  for( i = 0 ; i < LVOLUME ; i++ ) {
+    for( mu = 0 ; mu < ND ; mu++ ) {
+      equiv( lat[i].O[mu] , WF.lat2[i].O[mu] ) ;
+    }
+  }
+  return ;
+}
+
+// full NCxNC traceless hermitian matrix -i/2( M - M^dagger ) - trace
+// in the same convention as Hermitian_proj_short()
+static void
+Hermitian_proj_full( GLU_complex H[ NCNC ] ,
+		     const GLU_complex M[ NCNC ] )
+{
+  size_t a , b ;
+  double tr = 0.0 ;
+  for( a = 0 ; a < NC ; a++ ) {
+    tr += cimag( M[ a*(NC+1) ] ) ;
+  }
+  tr /= (double)NC ;
+  for( a = 0 ; a < NC ; a++ ) {
+    H[ a*(NC+1) ] = cimag( M[ a*(NC+1) ] ) - tr ;
+    for( b = a+1 ; b < NC ; b++ ) {
+      H[ b + a*NC ] = -I * 0.5 * ( M[ b + a*NC ] - conj( M[ a + b*NC ] ) ) ;
+      H[ a + b*NC ] = conj( H[ b + a*NC ] ) ;
+    }
+  }
+  return ;
+}
+
+#ifdef ZEUTHEN_STAPLE_CACHE
+#ifndef LWSCHED
+  #define LWSCHED schedule(static)
+#endif
+
+// LW (c0 = 5/3 , c1 = -1/12) staple sum for every link, written into WF.F
+//
+// For the mu-links and each nu != mu the 1x1 staples
+//   S+(y) = U_nu(y) U_mu(y+nu) U_nu(y+mu)^+
+//   S-(y) = U_nu(y-nu)^+ U_mu(y-nu) U_nu(y-nu+mu)
+// are computed once and stored, then all six 2x1 rectangles of the link
+// (x,mu) in the (mu,nu) plane are built out of them
+//   long in mu  :: P(x) U_mu(x+mu)^+ + U_mu(x-mu)^+ P(x-mu) ,
+//                  P(y) = S+(y) S+(y+mu) + S-(y) S-(y+mu)
+//   long in nu  :: U_nu(x) S+(x+nu) U_nu(x+mu)^+ + U_nu(x-nu)^+ S-(x-nu) U_nu(x+mu-nu)
+// which is 12 multiplies per link and plane instead of the 28 of
+// all_staples_LW(). The three nu != mu are done together so each direction
+// mu needs only three sweeps over the lattice. Equal to all_staples_LW() up
+// to rounding. WF.S holds S+,S-,P for the three nu (9 matrices per site)
+static void
+LW_staple_field( struct wflow_temps WF ,
+		 const struct site *__restrict lat )
+{
+  const double c0 = 5.0/3.0 , c1 = -1.0/12.0 ;
+  size_t i , mu ;
+  for( mu = 0 ; mu < ND ; mu++ ) {
+    size_t nus[ ND-1 ] , j , nn = 0 ;
+    for( j = 0 ; j < ND ; j++ ) { if( j != mu ) nus[ nn++ ] = j ; }
+    // 1x1 staples S+ -> S[3j] and S- -> S[3j+1]
+#pragma omp for private(i) LWSCHED
+    for( i = 0 ; i < LVOLUME ; i++ ) {
+      const size_t ypm = lat[i].neighbor[mu] ;
+      size_t j ;
+      for( j = 0 ; j < ND-1 ; j++ ) {
+	const size_t nu = nus[j] ;
+	const size_t ypn = lat[i].neighbor[nu] ;
+	const size_t ymn = lat[i].back[nu] ;
+	const size_t ymnpm = lat[ymn].neighbor[mu] ;
+	multabcdag_suNC( WF.S[i].O[3*j] , lat[i].O[nu] , lat[ypn].O[mu] , lat[ypm].O[nu] ) ;
+	multadagbc_suNC( WF.S[i].O[3*j+1] , lat[ymn].O[nu] , lat[ymn].O[mu] , lat[ymnpm].O[nu] ) ;
+      }
+    }
+    // P(y) = S+(y) S+(y+mu) + S-(y) S-(y+mu) -> S[3j+2]
+#pragma omp for private(i) LWSCHED
+    for( i = 0 ; i < LVOLUME ; i++ ) {
+      GLU_complex a[ NCNC ] GLUalign ;
+      const size_t ypm = lat[i].neighbor[mu] ;
+      size_t j ;
+      for( j = 0 ; j < ND-1 ; j++ ) {
+	multab_suNC( WF.S[i].O[3*j+2] , WF.S[i].O[3*j] , WF.S[ypm].O[3*j] ) ;
+	multab_suNC( a , WF.S[i].O[3*j+1] , WF.S[ypm].O[3*j+1] ) ;
+	a_plus_b( WF.S[i].O[3*j+2] , a ) ;
+      }
+    }
+    // c0 * plaquettes + c1 * rectangles for the mu-link staple
+#pragma omp for private(i) LWSCHED
+    for( i = 0 ; i < LVOLUME ; i++ ) {
+      GLU_complex a[ NCNC ] GLUalign , b[ NCNC ] GLUalign , rect[ NCNC ] GLUalign ;
+      const size_t xpm = lat[i].neighbor[mu] ;
+      const size_t xmm = lat[i].back[mu] ;
+      size_t j , k ;
+      zero_mat( WF.F[i].O[mu] ) ;
+      for( j = 0 ; j < ND-1 ; j++ ) {
+	const size_t nu = nus[j] ;
+	const size_t xpn = lat[i].neighbor[nu] ;
+	const size_t xmn = lat[i].back[nu] ;
+	const size_t xpmmn = lat[xmn].neighbor[mu] ;
+	// long in mu, forwards and backwards
+	multab_dag( rect , WF.S[i].O[3*j+2] , lat[xpm].O[mu] ) ;
+	multabdag( a , lat[xmm].O[mu] , WF.S[xmm].O[3*j+2] ) ;
+	a_plus_b( rect , a ) ;
+	// long in nu, up and down
+	multab_suNC( a , lat[i].O[nu] , WF.S[xpn].O[3*j] ) ;
+	multab_dag_suNC( b , a , lat[xpm].O[nu] ) ;
+	a_plus_b( rect , b ) ;
+	multabdag_suNC( a , lat[xmn].O[nu] , WF.S[xmn].O[3*j+1] ) ;
+	multab_suNC( b , a , lat[xpmmn].O[nu] ) ;
+	a_plus_b( rect , b ) ;
+	for( k = 0 ; k < NCNC ; k++ ) {
+	  WF.F[i].O[mu][k] += c0 * ( WF.S[i].O[3*j][k] + WF.S[i].O[3*j+1][k] ) + c1 * rect[k] ;
+	}
+      }
+    }
+  }
+  return ;
+}
+#endif
+
+// Zeuthen flow RK3 step, eq. (5)/(6) of the notes and arXiv:1508.05552
+//
+// F^{ZTH}_mu(x) = 5/6 F^{LW}_mu(x) 
+//                 + 1/12 U_mu(x-mu)^dagger F^{LW}_mu(x-mu) U_mu(x-mu)
+//                 + 1/12 U_mu(x) F^{LW}_mu(x+mu) U_mu(x)^dagger
+//
+// the force is a non-local combination of the LW force, so we need the LW
+// force everywhere before forming the Zeuthen one -> stored in WF.F
+// periodic boundary conditions are assumed
+static void
+RK3step_zeuthen( struct wflow_temps WF ,
+		 struct site *__restrict lat ,
+		 const double multiplier , 
+		 const double delta_t ,
+		 void (*project)( GLU_complex log[ NCNC ] , 
+				  GLU_complex *__restrict staple , 
+				  const GLU_complex link[ NCNC ] , 
+				  const double smear_alpha ) )
+{
+  size_t i , mu ;
+  // LW force F^{LW}_mu(x) as a traceless Hermitian NCxNC matrix
+#ifndef ZEUTHEN_STAPLE_CACHE
+  // per-link LW staple, reads only the gauge field. By default the factored
+  // form (61 multiplies per link), -DZEUTHEN_STAPLE_DIRECT gives the plain
+  // sum of all paths (84 multiplies)
+#pragma omp for private(i) collapse(2) SCHED 
+  for( i = 0 ; i < LVOLUME ; i++ ) {
+    for( mu = 0 ; mu < ND ; mu++ ) {
+      GLU_complex staple[ NCNC ] GLUalign , temp[ NCNC ] GLUalign ;
+      #ifdef ZEUTHEN_STAPLE_DIRECT
+      all_staples_LW( staple , lat , i , mu , ND ) ;
+      #else
+      all_staples_LW_fact( staple , lat , i , mu , ND ) ;
+      #endif
+      multab_dag( temp , staple , lat[i].O[mu] ) ; 
+      Hermitian_proj_full( WF.F[i].O[mu] , temp ) ;
+    }
+  }
+#else
+  LW_staple_field( WF , lat ) ;
+#pragma omp for private(i) collapse(2) SCHED 
+  for( i = 0 ; i < LVOLUME ; i++ ) {
+    for( mu = 0 ; mu < ND ; mu++ ) {
+      GLU_complex temp[ NCNC ] GLUalign ;
+      multab_dag( temp , WF.F[i].O[mu] , lat[i].O[mu] ) ; 
+      Hermitian_proj_full( WF.F[i].O[mu] , temp ) ;
+    }
+  }
+#endif
+  // form the Zeuthen force, accumulate into Z and step the links
+#pragma omp for private(i) collapse(2) SCHED 
+  for( i = 0 ; i < LVOLUME ; i++ ) {
+    for( mu = 0 ; mu < ND ; mu++ ) {
+      GLU_complex G[ NCNC ] GLUalign , a[ NCNC ] GLUalign , b[ NCNC ] GLUalign ;
+      GLU_complex short_staple[ HERMSIZE ] GLUalign ;
+      const size_t fwd = lat[i].neighbor[mu] ;
+      const size_t bck = lat[i].back[mu] ;
+      size_t k ;
+      // U_mu(x) F_mu(x+mu) U_mu(x)^dagger
+      multab( a , lat[i].O[mu] , WF.F[fwd].O[mu] ) ;
+      multab_dag( G , a , lat[i].O[mu] ) ;
+      // U_mu(x-mu)^dagger F_mu(x-mu) U_mu(x-mu)
+      multabdag( a , lat[bck].O[mu] , WF.F[bck].O[mu] ) ;
+      multab( b , a , lat[bck].O[mu] ) ;
+      for( k = 0 ; k < NCNC ; k++ ) {
+	G[k] = ( 5.0/6.0 ) * WF.F[i].O[mu][k] + ( 1.0/12.0 ) * ( G[k] + b[k] ) ;
+      }
+      make_short_log( short_staple , G ) ;
+      set_zmatrix( WF.Z , short_staple , multiplier , i , mu ) ;
+      project( WF.lat2[i].O[mu] , WF.Z[i].O[mu] , lat[i].O[mu] , delta_t ) ;
     }
   }
   // copy into lat
@@ -328,8 +632,29 @@ allocate_WF( struct wflow_temps *WF ,
 	     const GLU_bool adaptive )
 {
   WF->lat2 = NULL ; WF->lat3 = NULL ; WF->lat4 = NULL ; WF->Z = NULL ;
-  WF->lat_two = NULL ; WF->red = NULL ;
+  WF->F = NULL ; WF->lat_two = NULL ; WF->red = NULL ;
+#ifdef ZEUTHEN_STAPLE_CACHE
+  WF->S = NULL ;
+#endif
+  // the temporaries integrate whichever force is currently set
+  WF->force = FLOW_FORCE ;
   int FLAG = GLU_SUCCESS ;
+  // the Zeuthen flow needs the full LW force field and the full-volume temps
+  if( FLOW_FORCE == WFLOW_FORCE_ZEUTHEN ) {
+    if( memcheap == GLU_TRUE ) {
+      fprintf( stderr , "[ZFLOW] Zeuthen flow requires the full-volume "
+	       "(non memory-cheap) temporaries\n" ) ;
+      return GLU_FAILURE ;
+    }
+    if( ( WF->F = allocate_s_site( LVOLUME , ND , NCNC ) ) == NULL
+#ifdef ZEUTHEN_STAPLE_CACHE
+	|| ( WF->S = allocate_s_site( LVOLUME , 3*(ND-1) , NCNC ) ) == NULL
+#endif
+	) {
+      fprintf( stderr , "[ZFLOW] Zeuthen force allocation failure \n" ) ;
+      FLAG = GLU_FAILURE ;
+    }
+  }
   if( adaptive == GLU_TRUE ) {
     if( ( WF->lat_two = allocate_lat( ) ) == NULL ) {
       fprintf( stderr , "[WFLOW] adaptive allocation failure \n" ) ;
@@ -370,6 +695,16 @@ free_WF( struct wflow_temps *WF ,
   if( adaptive == GLU_TRUE ) {
     free_lat( WF->lat_two ) ;
   }
+  if( WF -> F != NULL ) {
+    free_s_site( WF->F , LVOLUME , ND ) ;
+    WF -> F = NULL ;
+  }
+#ifdef ZEUTHEN_STAPLE_CACHE
+  if( WF -> S != NULL ) {
+    free_s_site( WF->S , LVOLUME , 3*(ND-1) ) ;
+    WF -> S = NULL ;
+  }
+#endif
   if( WF -> red != NULL ) {
     free( WF->red ) ;
   }
@@ -397,14 +732,15 @@ free_WF( struct wflow_temps *WF ,
 void
 print_flow( const struct wfmeas *curr ,
 	    const double err ,
-	    const double delta_t)
+	    const double delta_t ,
+	    const wflow_force force )
 {
   if( delta_t < 0 ) {
-    fprintf( stdout , "[WFLOW-TSTOP] {err} %1.3e {t} %f {dt} %g " ,
-	     err , curr -> time , delta_t ) ;
+    fprintf( stdout , "[%s-TSTOP] {err} %1.3e {t} %f {dt} %g " ,
+	     wflow_force_tag( force ) , err , curr -> time , delta_t ) ;
   } else {
-    fprintf( stdout , "[WFLOW] {err} %1.3e {t} %f {dt} %g " ,
-	     err , curr -> time , delta_t ) ;
+    fprintf( stdout , "[%s] {err} %1.3e {t} %f {dt} %g " ,
+	     wflow_force_tag( force ) , err , curr -> time , delta_t ) ;
   }
   fprintf( stdout , "{p} %g {q} %g {Gt} %g {GtP} %g\n" ,
 	   curr -> avplaq , curr -> qtop , curr -> Gt ,
@@ -417,16 +753,26 @@ print_flow( const struct wfmeas *curr ,
 void
 print_GG_info( void ) 
 {
-  fprintf( stdout , "[WFLOW] Taking ({W},{GG} and {Qtop}) measurements"
-	   "from t >= %g \n" , (double)WFLOW_MEAS_START ) ;
+  const char *tag = wflow_tag() ;
+  if( FLOW_FORCE == WFLOW_FORCE_ZEUTHEN ) {
+    fprintf( stdout , "[%s] Zeuthen flow :: LW force with the "
+	     "( 1 + a^2/12 D*_mu D_mu ) correction\n" , tag ) ;
+  }
+  fprintf( stdout , "[%s] Taking ({W},{GG} and {Qtop}) measurements"
+	   "from t >= %g \n" , tag , (double)WFLOW_MEAS_START ) ;
 #ifndef WFLOW_TIME_ONLY
-  fprintf( stdout , "[WFLOW] fine measurements at t_0 >= %g \n" ,
-	   (double)T0_STOP ) ; 
-  fprintf( stdout , "[WFLOW] fine measurements at w_0 >= %g \n" ,
-	   (double)W0_STOP ) ;
+  {
+    size_t nt , nw , i ;
+    const double *t0s = wflow_t0s( &nt ) , *w0s = wflow_w0s( &nw ) ;
+    fprintf( stdout , "[%s] fine measurements at t_0 >= " , tag ) ;
+    for( i = 0 ; i < nt ; i++ ) { fprintf( stdout , "%g " , t0s[i] ) ; }
+    fprintf( stdout , "\n[%s] fine measurements at w_0 >= " , tag ) ;
+    for( i = 0 ; i < nw ; i++ ) { fprintf( stdout , "%g " , w0s[i] ) ; }
+    fprintf( stdout , "\n" ) ;
+  }
 #endif
-  fprintf( stdout , "[WFLOW] Stopping flow integration at t >= %g \n\n" , 
-	   (double)WFLOW_TIME_STOP ) ; 
+  fprintf( stdout , "[%s] Stopping flow integration at t >= %g \n\n" , 
+	   tag , (double)WFLOW_TIME_STOP ) ; 
   return ;
 }
 
@@ -438,7 +784,8 @@ scaleset( struct wfmeas *curr ,
 	  const size_t NW0 ,
 	  const double W_0[NW0] ,
 	  const size_t count ,
-	  const GLU_bool is_clover ) 
+	  const GLU_bool is_clover ,
+	  const wflow_force force ) 
 {
   struct wfmeas *Head = curr ;
   
@@ -453,7 +800,11 @@ scaleset( struct wfmeas *curr ,
   char clovstr[ 64 ] = "Plaq" ;
   if( is_clover == GLU_TRUE ) {
     sprintf( clovstr , "Clover" ) ;
-  }  
+  }
+  // Zeuthen flow scales get their own label e.g. [GT-scale Zeuthen-Plaq]
+  if( force == WFLOW_FORCE_ZEUTHEN ) {
+    sprintf( clovstr , "Zeuthen-%s" , is_clover == GLU_TRUE ? "Clover" : "Plaq" ) ;
+  }
   // traverse the list backwards setting the time and GT
   size_t i ;
   // traverse back down the linked list
@@ -471,7 +822,7 @@ scaleset( struct wfmeas *curr ,
       if( t0 == -1 ) {
         #pragma omp master
 	{
-	  fprintf( stderr , "[WFLOW] cannot compute %s t0 as we do not bracket GT\n" , clovstr ) ;
+	  fprintf( stderr , "[%s] cannot compute %s t0 as we do not bracket GT\n" , wflow_force_tag( force ) , clovstr ) ;
 	}
 	flag = GLU_FAILURE ;
 	goto free ;
@@ -492,7 +843,7 @@ scaleset( struct wfmeas *curr ,
       if( w0 == -1 ) {
         #pragma omp master
 	{
-	  fprintf( stderr , "[WFLOW] cannot compute %s w0 as we do not bracket WT\n" , clovstr ) ;
+	  fprintf( stderr , "[%s] cannot compute %s w0 as we do not bracket WT\n" , wflow_force_tag( force ) , clovstr ) ;
 	}
 	flag = GLU_FAILURE ;
 	goto free ;
@@ -541,6 +892,12 @@ step_distance( struct site *__restrict lat ,
     }
   }
   // flow forwards one fictitious timestep
+  if( WF.force == WFLOW_FORCE_ZEUTHEN ) {
+    RK3step_zeuthen( WF , lat , mseventeenOthsix , rk1 , project ) ;
+    RK3step_zeuthen( WF , lat , eightOnine       , rk2 , project ) ;
+    RK3step_zeuthen( WF , lat , mthreeOfour      , rk3 , project ) ;
+    return ;
+  }
   RK3step( WF , lat , mseventeenOthsix , rk1 , SM_TYPE , project ) ;
   RK3step( WF , lat , eightOnine       , rk2 , SM_TYPE , project ) ;
   RK3step( WF , lat , mthreeOfour      , rk3 , SM_TYPE , project ) ;
@@ -580,6 +937,65 @@ step_distance_memcheap( struct site *__restrict lat ,
   return ;
 }
 
+// print the Wilson and Zeuthen measurements of a lockstep flow at the same
+// flow time on one line tagged [WZFLOW], the Zeuthen ones as {p_z} {q_z} {Gt_z} {GtP_z}.
+// if only one of the flows was measured it gets its usual line
+void
+print_flow_lockstep( const struct wfmeas *W ,
+		     const GLU_bool measW ,
+		     const struct wfmeas *Z ,
+		     const GLU_bool measZ ,
+		     const double err ,
+		     const double delta_t )
+{
+#pragma omp master
+  {
+    if( measW == GLU_TRUE && measZ == GLU_TRUE ) {
+      fprintf( stdout , "[%s] {err} %1.3e {t} %f {dt} %g " ,
+	       delta_t < 0 ? "WZFLOW-TSTOP" : "WZFLOW" , err , W -> time , delta_t ) ;
+      fprintf( stdout , "{p} %g {q} %g {Gt} %g {GtP} %g "
+	       "{p_z} %g {q_z} %g {Gt_z} %g {GtP_z} %g\n" ,
+	       W -> avplaq , W -> qtop , W -> Gt ,
+	       W -> time * W -> time * 32 * ( 1 - W -> avplaq ) ,
+	       Z -> avplaq , Z -> qtop , Z -> Gt ,
+	       Z -> time * Z -> time * 32 * ( 1 - Z -> avplaq ) ) ;
+    } else if( measW == GLU_TRUE ) {
+      print_flow( W , err , delta_t , WFLOW_FORCE_STANDARD ) ;
+    } else if( measZ == GLU_TRUE ) {
+      print_flow( Z , err , delta_t , WFLOW_FORCE_ZEUTHEN ) ;
+    }
+  }
+  return ;
+}
+
+// updates the measurement linked list without printing
+void
+update_meas_list_quiet( struct wfmeas *head ,
+			struct wfmeas *curr ,
+			double *red ,
+			const double new_plaq ,
+			const double t ,
+			const struct site *lat )
+{
+  // compute field strength tensor
+  compute_Gmunu_th( red , lat ) ;
+  double GT = 0.0 , Q = 0.0 ;
+  size_t i ;
+  for( i = 0 ; i < Latt.Nthreads ; i++ ) {
+    GT += red[ 0 + CLINE*i ] ;
+    Q  += red[ 1 + CLINE*i ] ;
+  }
+  GT /= 16*LVOLUME ;
+  Q *= -0.001583143494411527678811 ;
+  
+  curr -> time   = t ;
+  curr -> Gt     = curr -> time * curr -> time * GT ;
+  curr -> qtop   = Q ;
+  curr -> avplaq = new_plaq ; 
+  curr -> next = head ;
+  return ;
+}
+
 // updates the measurement linked list
 void
 update_meas_list( struct wfmeas *head ,
@@ -589,7 +1005,8 @@ update_meas_list( struct wfmeas *head ,
 		  const double t ,
 		  const double delta_t ,
 		  const double errmax ,
-		  const struct site *lat )
+		  const struct site *lat ,
+		  const wflow_force force )
 {
   // compute field strength tensor
   compute_Gmunu_th( red , lat ) ;
@@ -608,7 +1025,7 @@ update_meas_list( struct wfmeas *head ,
   curr -> avplaq = new_plaq ; 
 #pragma omp master
   {
-    print_flow( curr , errmax , delta_t ) ;
+    print_flow( curr , errmax , delta_t , force ) ;
   }
   curr -> next = head ;
   return ; 

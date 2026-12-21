@@ -36,6 +36,7 @@ Copyright 2013-2025 Renwick James Hudspith
 #include "ND_generic_HYP.h" // recursive ND-dimensional blocked smearing
 #include "smear.h"          // standard smearing
 #include "wflow.h"          // fixed-epsilon wilson flow
+#include "wflowfuncs.h"     // set_wflow_force()
 
 // Selects the correct code to run ...
 static void
@@ -105,14 +106,95 @@ hyp_chooser( struct site *__restrict lat ,
   return ;
 }
 
+// WFLOW_ZEUTHEN and ADAPTWFLOW_ZEUTHEN
+//
+// performs exactly what WFLOW_STOUT ( ADAPTWFLOW_STOUT ) does on lat and then
+// additionally flows a copy of the input configuration with the Zeuthen flow,
+// printing the same measurements with the [ZFLOW] tag and the scales as
+// [GT-scale Zeuthen-Plaq] , [GT-scale Zeuthen-Clover] etc
+// lat is left as the Wilson(STOUT)-flowed field, as for WFLOW_STOUT
+//
+// the _LOCKSTEP variants integrate the two flows together in the same loop,
+// measuring them at the same flow times
+static int
+zeuthen_chooser( struct site *__restrict lat ,
+		 const struct sm_info SMINFO ,
+		 const int meminfo )
+{
+  // keep a copy of the unflowed configuration for the Zeuthen flow
+  struct site *zlat = allocate_lat( ) ;
+  if( zlat == NULL ) {
+    fprintf( stderr , "[ZFLOW] failed to allocate the gauge field copy\n" ) ;
+    return GLU_FAILURE ;
+  }
+  size_t i ;
+#pragma omp parallel for private(i)
+  for( i = 0 ; i < LVOLUME ; i++ ) {
+    size_t mu ;
+    for( mu = 0 ; mu < ND ; mu++ ) {
+      equiv( zlat[i].O[mu] , lat[i].O[mu] ) ;
+    }
+  }
+
+  // lockstep, both flows integrated together, lat gets the Wilson flow
+  if( SMINFO.type == SM_WFLOW_ZEUTHEN_LOCKSTEP ||
+      SMINFO.type == SM_ADAPTWFLOW_ZEUTHEN_LOCKSTEP ) {
+    int FLAG ;
+    if( SMINFO.type == SM_ADAPTWFLOW_ZEUTHEN_LOCKSTEP ) {
+      FLAG = flow_adaptive_RK3_lockstep( lat , zlat , SMINFO.smiters , GLU_FORWARD ) ;
+    } else {
+      FLAG = flow_RK3_lockstep( lat , zlat , SMINFO.smiters , GLU_FORWARD ) ;
+    }
+    set_wflow_force( WFLOW_FORCE_STANDARD ) ;
+    free_lat( zlat ) ;
+    return FLAG ;
+  }
+
+  struct sm_info WSMINFO = SMINFO ;
+  WSMINFO.type = ( SMINFO.type == SM_ADAPTWFLOW_ZEUTHEN ) ?	\
+    SM_ADAPTWFLOW_STOUT : SM_WFLOW_STOUT ;
+
+  // the usual flow
+  set_wflow_force( WFLOW_FORCE_STANDARD ) ;
+  hyp_chooser( lat , WSMINFO , meminfo ) ;
+
+  // and the Zeuthen flow of the original configuration
+  fprintf( stdout , "\n[ZFLOW] Zeuthen flow of the input configuration\n" ) ;
+  set_wflow_force( WFLOW_FORCE_ZEUTHEN ) ;
+  int FLAG = GLU_SUCCESS ;
+  if( WSMINFO.type == SM_ADAPTWFLOW_STOUT ) {
+    FLAG = flow_adaptive_RK3( zlat , SMINFO.smiters , 
+			      GLU_FORWARD , SM_STOUT ) ;
+  } else {
+    // Zeuthen flow always uses the full-volume temporaries
+    FLAG = flow_RK3( zlat , SMINFO.smiters , 
+		     GLU_FORWARD , SM_STOUT , GLU_FALSE ) ;
+  }
+  set_wflow_force( WFLOW_FORCE_STANDARD ) ;
+
+  free_lat( zlat ) ;
+  return FLAG ;
+}
+
+// is it one of the gradient flow types?
+static GLU_bool
+is_wflow( const smearing_types type )
+{
+  return ( type == SM_WFLOW_LOG || 
+	   type == SM_ADAPTWFLOW_LOG ||
+	   type == SM_WFLOW_STOUT || 
+	   type == SM_ADAPTWFLOW_STOUT ||
+	   type == SM_WFLOW_ZEUTHEN || 
+	   type == SM_ADAPTWFLOW_ZEUTHEN ||
+	   type == SM_WFLOW_ZEUTHEN_LOCKSTEP || 
+	   type == SM_ADAPTWFLOW_ZEUTHEN_LOCKSTEP ) ? GLU_TRUE : GLU_FALSE ;
+}
+
 // is it smear or wilson flow?
 static GLU_bool
 smear_or_wflow( const smearing_types type )
 {
-  if( type == SM_WFLOW_LOG || 
-      type == SM_ADAPTWFLOW_LOG ||
-      type == SM_WFLOW_STOUT || 
-      type == SM_ADAPTWFLOW_STOUT )  {
+  if( is_wflow( type ) == GLU_TRUE )  {
     fprintf( stdout , "[WFLOW] " ) ;
     return GLU_FALSE ;
   } else { 
@@ -157,6 +239,16 @@ print_smearinfo( const struct sm_info SMINFO )
     fprintf( stdout , "Adaptive RK3-Wilson flow Log\n" ) ; break ;
   case SM_ADAPTWFLOW_STOUT : 
     fprintf( stdout , "Adaptive RK3-Wilson flow STOUT\n" ) ; break ;
+  case SM_WFLOW_ZEUTHEN :
+    fprintf( stdout , "RK3-Wilson flow STOUT followed by RK3-Zeuthen flow\n" ) ; break ;
+  case SM_ADAPTWFLOW_ZEUTHEN :
+    fprintf( stdout , "Adaptive RK3-Wilson flow STOUT followed by "
+	     "Adaptive RK3-Zeuthen flow\n" ) ; break ;
+  case SM_WFLOW_ZEUTHEN_LOCKSTEP :
+    fprintf( stdout , "RK3-Wilson flow STOUT and RK3-Zeuthen flow in lockstep\n" ) ; break ;
+  case SM_ADAPTWFLOW_ZEUTHEN_LOCKSTEP :
+    fprintf( stdout , "Adaptive RK3-Wilson flow STOUT and Adaptive RK3-Zeuthen "
+	     "flow in lockstep\n" ) ; break ;
   default : fprintf( stdout , "No smearing\n" ) ;
   }
   // wilson flow information about the clover terms and what have you
@@ -241,10 +333,16 @@ SM_wrap_struct( struct site *__restrict lat ,
       SMINFO.type == SM_HYL )  {
     const int meminfo = have_memory_hyp( SMINFO ) ;
     hyp_chooser( lat , SMINFO , meminfo ) ;
-  } else if( SMINFO.type == SM_WFLOW_LOG || 
-	     SMINFO.type == SM_ADAPTWFLOW_LOG ||
-	     SMINFO.type == SM_WFLOW_STOUT || 
-	     SMINFO.type == SM_ADAPTWFLOW_STOUT )  {
+  } else if( SMINFO.type == SM_WFLOW_ZEUTHEN || 
+	     SMINFO.type == SM_ADAPTWFLOW_ZEUTHEN ||
+	     SMINFO.type == SM_WFLOW_ZEUTHEN_LOCKSTEP || 
+	     SMINFO.type == SM_ADAPTWFLOW_ZEUTHEN_LOCKSTEP )  {
+    const int meminfo = have_memory_wf( SMINFO ) ;
+    if( meminfo == GLU_FAILURE ) { return GLU_FAILURE ; }
+    if( zeuthen_chooser( lat , SMINFO , meminfo ) == GLU_FAILURE ) {
+      return GLU_FAILURE ;
+    }
+  } else if( is_wflow( SMINFO.type ) == GLU_TRUE )  {
     const int meminfo = have_memory_wf( SMINFO ) ;
     if( meminfo == GLU_FAILURE ) { return GLU_FAILURE ; }
     hyp_chooser( lat , SMINFO , meminfo ) ;

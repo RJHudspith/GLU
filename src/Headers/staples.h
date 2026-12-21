@@ -42,6 +42,34 @@ all_staples( GLU_complex stap[ NCNC ] ,
 	     const smearing_types type ) ;
 
 /**
+   @fn void all_staples_LW( GLU_complex stap[ NCNC ] , const struct site *__restrict lat , const size_t i , const size_t mu , const size_t dir )
+   @brief tree-level Symanzik (Luscher-Weisz) staple sum, c0 = 5/3 and c1 = -1/12
+   @param stap :: weighted sum of the plaquette and rectangle staples
+   @param lat :: lattice gauge field
+   @param i :: site index
+   @param mu :: direction of the link
+   @param dir :: number of directions
+   used by the Zeuthen flow, compiled in regardless of IMPROVED_SMEARING
+ **/
+void
+all_staples_LW( GLU_complex stap[ NCNC ] , 
+		const struct site *__restrict lat , 
+		const size_t i , 
+		const size_t mu , 
+		const size_t dir ) ;
+
+/**
+   @fn void all_staples_LW_fact( GLU_complex stap[ NCNC ] , const struct site *__restrict lat , const size_t i , const size_t mu , const size_t dir )
+   @brief as all_staples_LW() with shared link products factored out (61 instead of 84 multiplies)
+ **/
+void
+all_staples_LW_fact( GLU_complex stap[ NCNC ] , 
+		     const struct site *__restrict lat , 
+		     const size_t i , 
+		     const size_t mu , 
+		     const size_t dir ) ;
+
+/**
    @fn void all_staples_improve( GLU_complex stap[ NCNC ] , const struct site *__restrict lat , const size_t i , const size_t mu , const size_t dir , const size_t type )
    @brief he computation of the (over)improved staple(s)
    @param stap :: sum of the contributing mu-nu staples

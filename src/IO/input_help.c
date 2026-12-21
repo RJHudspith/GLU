@@ -221,6 +221,7 @@ help_usage( void )
   fprintf( stdout , "CUTTYPE, FIELD_DEFINITION, MOM_CUT, MAX_T, MAXMOM, "
 	            "CYL_WIDTH, ANGLE, OUTPUT,\n" ) ;
   fprintf( stdout , "SMEARTYPE, DIRECTION, SMITERS, ALPHA,\n" ) ;
+  fprintf( stdout , "T0_SCALES, W0_SCALES (optional),\n" ) ;
   fprintf( stdout , "U1_MEAS, U1_ALPHA, U1_CHARGE,\n" ) ;
   fprintf( stdout , "CONFIG_INFO, STORAGE,\n" ) ;
   fprintf( stdout , "*caution* in the {input_file} each one of these have "
@@ -299,6 +300,10 @@ smeartype_types( void )
 	   "of the flow equation using LOG links\n" ) ;
   fprintf( stdout , "          = ADAPTWFLOW_STOUT - Adaptive RK3 integration "
 	   "of the flow equation using STOUT links\n" ) ;
+  fprintf( stdout , "          = ADAPTWFLOW_ZEUTHEN - as ADAPTWFLOW_STOUT, "
+	   "then additionally an adaptive RK3 Zeuthen flow of the same config\n" ) ;
+  fprintf( stdout , "          = ADAPTWFLOW_ZEUTHEN_LOCKSTEP - as ADAPTWFLOW_ZEUTHEN "
+	   "but both flows are integrated together with a common step size\n" ) ;
   fprintf( stdout , "          = APE              - APE smearing U' = ( 1 - "
 	   "\\alpha ) U + \\sum staples \n" ) ;
   fprintf( stdout , "          = HEX              - Hypercubically blocked, "
@@ -315,6 +320,10 @@ smeartype_types( void )
 	   "flow equation using LOG links\n" ) ;
   fprintf( stdout , "          = WFLOW_STOUT      - RK3 integration of the "
 	   "flow equation using STOUT links\n" ) ;
+  fprintf( stdout , "          = WFLOW_ZEUTHEN    - as WFLOW_STOUT, then "
+	   "additionally an RK3 Zeuthen flow of the same config\n" ) ;
+  fprintf( stdout , "          = WFLOW_ZEUTHEN_LOCKSTEP - as WFLOW_ZEUTHEN but "
+	   "both flows are integrated together, measured at the same flow times\n" ) ;
   fprintf( stdout , "          = {ALL ELSE}       - Do nothing\n" ) ;
   fprintf( stdout , "\n*caution* Hypercubically blocked variants for ND > 4 "
 	   "use a very slow recursive definition\n" ) ;
@@ -458,6 +467,14 @@ GLU_helps_those_who_help_themselves( const char *help_str )
 	     "to perform, some routines such as the Wilson flow will "
 	     "often finish\n"
 	     "               before this number is reached\n" ) ;
+  } else if( are_equal( help_str , "--help=T0_SCALES" ) ||
+	     are_equal( help_str , "--help=W0_SCALES" ) ) {
+    fprintf( stdout , "T0_SCALES = %%lf,%%lf,... - optional, the values of "
+	     "t^2<E> at which the flows determine t_0, e.g. T0_SCALES = 0.15,0.22,0.3\n" ) ;
+    fprintf( stdout , "W0_SCALES = %%lf,%%lf,... - optional, the values of "
+	     "t d/dt t^2<E> at which the flows determine w_0\n" ) ;
+    fprintf( stdout , "            comma separated with no spaces, both default "
+	     "to 0.3 (for SU(3)). The flow continues until it is past the largest values\n" ) ;
   } else if( are_equal( help_str , "--help=ALPHA" ) ) {
     fprintf( stdout , "ALPHA_%%d = %%lf - Smearing parameters for each "
 	     "level of smearing, expects ND-1 of these\n"

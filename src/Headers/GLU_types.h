@@ -325,15 +325,23 @@ struct wfmeas {
    @param lat3 :: time-slice wide temporary
    @param Z :: generating functional
    @param lat_two :: copy of the gauge links
+   @param F :: full NCxNC Luscher-Weisz force, only allocated for the Zeuthen flow
+   @param S :: per-plane 1x1 staples and their products, only for the Zeuthen flow
    @param red :: reduction array
+   @param force :: which force (standard or Zeuthen) these temporaries integrate
  */
 struct wflow_temps {
   struct s_site *lat2 ;
   struct s_site *lat3 ;
   struct s_site *lat4 ;
   struct s_site *Z ;
+  struct s_site *F ;
+#ifdef ZEUTHEN_STAPLE_CACHE
+  struct s_site *S ;
+#endif
   struct site *lat_two ;
   double *red ;
+  wflow_force force ;
 } ;
 
 #endif

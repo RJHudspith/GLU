@@ -153,7 +153,22 @@ typedef enum
     SM_WFLOW_STOUT ,
     SM_WFLOW_LOG ,
     SM_ADAPTWFLOW_STOUT , 
-    SM_ADAPTWFLOW_LOG } smearing_types ;
+    SM_ADAPTWFLOW_LOG ,
+    SM_WFLOW_ZEUTHEN ,
+    SM_ADAPTWFLOW_ZEUTHEN ,
+    SM_WFLOW_ZEUTHEN_LOCKSTEP ,
+    SM_ADAPTWFLOW_ZEUTHEN_LOCKSTEP } smearing_types ;
+
+/**
+   @enum wflow_force
+   @brief which force drives the gradient flow
+   WFLOW_FORCE_STANDARD is the usual (Wilson or compiled-in improved) staple force,
+   WFLOW_FORCE_ZEUTHEN is the Zeuthen flow of arXiv:1508.05552 (LW force with the
+   ( 1 + a^2/12 D*_mu D_mu ) correction)
+ */
+typedef enum
+  { WFLOW_FORCE_STANDARD ,
+    WFLOW_FORCE_ZEUTHEN } wflow_force ;
 
 /**
    @enum cut_mode

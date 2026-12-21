@@ -27,6 +27,7 @@ Copyright 2013-2025 Renwick James Hudspith
 #include <errno.h>
 #include "GLU_rng.h"   // we initialise the RNG from the input file
 #include "str_stuff.h" // are_equal
+#include "wflowfuncs.h" // set_wflow_scales
 
 // we might want to change this at some point
 #define GLU_STR_LENGTH 64
@@ -517,6 +518,41 @@ rtrans( void )
 }
 
 // pack the sm_info struct
+// optional comma separated list of positive values, e.g. T0_SCALES = 0.15,0.3
+// if the tag is absent *n is left at zero
+static int
+read_scale_list( double *list , size_t *n , const char *tag )
+{
+  *n = 0 ;
+  const int idx = tag_search( tag ) ;
+  if( idx == GLU_FAILURE ) return GLU_SUCCESS ;
+  char str[ GLU_STR_LENGTH ] , *tok , *save = NULL ;
+  snprintf( str , GLU_STR_LENGTH , "%s" , INPUT[idx].VALUE ) ;
+  for( tok = strtok_r( str , "," , &save ) ; tok != NULL ;
+       tok = strtok_r( NULL , "," , &save ) ) {
+    char *endptr ;
+    errno = 0 ;
+    const double val = strtod( tok , &endptr ) ;
+    if( endptr == tok || *endptr != '\0' || errno == ERANGE || !( val > 0.0 ) ) {
+      fprintf( stderr , "[IO] %s :: cannot read value \"%s\", expected a "
+	       "comma separated list of positive numbers e.g. 0.15,0.3\n" ,
+	       tag , tok ) ;
+      return GLU_FAILURE ;
+    }
+    if( *n == WFLOW_MAX_SCALES ) {
+      fprintf( stderr , "[IO] %s :: at most %d values allowed\n" ,
+	       tag , WFLOW_MAX_SCALES ) ;
+      return GLU_FAILURE ;
+    }
+    list[ (*n)++ ] = val ;
+  }
+  if( *n == 0 ) {
+    fprintf( stderr , "[IO] %s given but empty\n" , tag ) ;
+    return GLU_FAILURE ;
+  }
+  return GLU_SUCCESS ;
+}
+
 static int
 smearing_info( struct sm_info *SMINFO )
 {
@@ -544,6 +580,14 @@ smearing_info( struct sm_info *SMINFO )
       SMINFO -> type = SM_ADAPTWFLOW_LOG ;
     } else if( are_equal( INPUT[type_idx].VALUE , "ADAPTWFLOW_STOUT" ) ) {
       SMINFO -> type = SM_ADAPTWFLOW_STOUT ;
+    } else if( are_equal( INPUT[type_idx].VALUE , "WFLOW_ZEUTHEN" ) ) {
+      SMINFO -> type = SM_WFLOW_ZEUTHEN ;
+    } else if( are_equal( INPUT[type_idx].VALUE , "ADAPTWFLOW_ZEUTHEN" ) ) {
+      SMINFO -> type = SM_ADAPTWFLOW_ZEUTHEN ;
+    } else if( are_equal( INPUT[type_idx].VALUE , "WFLOW_ZEUTHEN_LOCKSTEP" ) ) {
+      SMINFO -> type = SM_WFLOW_ZEUTHEN_LOCKSTEP ;
+    } else if( are_equal( INPUT[type_idx].VALUE , "ADAPTWFLOW_ZEUTHEN_LOCKSTEP" ) ) {
+      SMINFO -> type = SM_ADAPTWFLOW_ZEUTHEN_LOCKSTEP ;
     } else {
       fprintf( stderr , "[IO] Unrecognised Type [%s] "
 	       "Defaulting to No Smearing \n" , INPUT[type_idx].VALUE ) ;
@@ -563,6 +607,16 @@ smearing_info( struct sm_info *SMINFO )
   // set up the number of smearing iterations
   if( setint( &( SMINFO -> smiters ) , "SMITERS" ) == GLU_FAILURE ) {
     return GLU_FAILURE ;
+  }
+  // optional lists of t_0 and w_0 reference values for the flows
+  {
+    double t0s[ WFLOW_MAX_SCALES ] , w0s[ WFLOW_MAX_SCALES ] ;
+    size_t nt0 = 0 , nw0 = 0 ;
+    if( read_scale_list( t0s , &nt0 , "T0_SCALES" ) == GLU_FAILURE ||
+	read_scale_list( w0s , &nw0 , "W0_SCALES" ) == GLU_FAILURE ) {
+      return GLU_FAILURE ;
+    }
+    set_wflow_scales( t0s , nt0 , w0s , nw0 ) ;
   }
   // poke the smearing alpha's into Latt.smalpha[ND]
   // logically for an ND - dimensional theory there are ND - 1 HYP params.

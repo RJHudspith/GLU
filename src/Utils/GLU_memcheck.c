@@ -293,6 +293,37 @@ have_memory_wf( const struct sm_info SMINFO )
       expensive_less += gauge_fields ;
       expensive_more += gauge_fields ;
     }
+    // per-site staple temporaries of the cached Zeuthen staple
+    #ifdef ZEUTHEN_STAPLE_CACHE
+    const double ZTH_STAP = 3.0*(ND-1)/ND * gauge_fields ;
+    #else
+    const double ZTH_STAP = 0.0 ;
+    #endif
+    // Zeuthen flow additionally keeps a copy of the gauge field and the full
+    // LW force field, and always uses the full-volume temporaries
+    if( SMINFO.type == SM_WFLOW_ZEUTHEN || SMINFO.type == SM_ADAPTWFLOW_ZEUTHEN ||
+	SMINFO.type == SM_WFLOW_ZEUTHEN_LOCKSTEP ||
+	SMINFO.type == SM_ADAPTWFLOW_ZEUTHEN_LOCKSTEP ) {
+      if( SMINFO.type == SM_ADAPTWFLOW_ZEUTHEN ||
+	  SMINFO.type == SM_ADAPTWFLOW_ZEUTHEN_LOCKSTEP ) {
+	expensive_less += gauge_fields ;
+	expensive_more += gauge_fields ;
+      }
+      // the copy, the LW force and the 3(ND-1) per-site staple temporaries
+      expensive_less += 2.0 * gauge_fields + ZTH_STAP ;
+      expensive_more += 2.0 * gauge_fields + ZTH_STAP ;
+      // lockstep holds a second set of flow temporaries
+      if( SMINFO.type == SM_WFLOW_ZEUTHEN_LOCKSTEP ) {
+	expensive_more += gauge_fields + TRUEHERM * lat_element * ND
+	  + ZTH_STAP ;
+      }
+      if( SMINFO.type == SM_ADAPTWFLOW_ZEUTHEN_LOCKSTEP ) {
+	expensive_more += 2.0 * gauge_fields + TRUEHERM * lat_element * ND
+	  + ZTH_STAP ;
+      }
+      // the Zeuthen flow cannot run with only the memory-cheap temporaries
+      expensive_less = expensive_more ;
+    }
 
     #ifdef DANGEROUS
     const double free_memory = MemTotal * GB ;
