@@ -193,25 +193,6 @@ scaleset( struct wfmeas *curr ,
 	  const wflow_force force ) ;
 
 /**
-   @fn void second_deriv( const double flow_prev , const double flow , const double flow_next , const double t , const double delta_t )
-   @brief compute the dimensionless second derivative of the wilson flow
-   @param flow_prev :: the previous wilson flow result
-   @param flow_next :: the result from an integration step
-   @param flow :: the flow before the new step
-   @param t :: flow time
-   @param delta_t :: flow timestep
-   \f[
-   t^3 \frac{\left( w( t + \delta t ) + w( t - \delta t ) - 2 w(t) \right)}{(\delta t)^2}
-   \f]
- */
-void
-second_deriv( const double flow_prev ,
-	      const double flow ,
-	      const double flow_next ,
-	      const double t ,
-	      const double delta_t ) ;
-
-/**
    @fn void step_distance( struct site *__restrict lat , struct s_site *__restrict lat2 , struct s_site_herm *__restrict Z , const double rk1 , const double rk2 , const double rk3 , const smearing_types SM_TYPE , void (*project)( GLU_complex log[ NCNC ] , GLU_complex *__restrict staple , const GLU_complex link[ NCNC ] , const double smear_alpha ) )
    @brief perform one rk4 wilson flow integration step
    @warning only SM_LOG and SM_STOUT available
@@ -288,31 +269,5 @@ update_meas_list( struct wfmeas *head ,
 		  const double errmax ,
 		  const struct site *lat ,
 		  const wflow_force force ) ;
-
-/**
-   @fn void update_meas_list_quiet( struct wfmeas *head , struct wfmeas *curr , double *red , const double new_plaq , const double t , const struct site *lat )
-   @brief as update_meas_list() but does not print, used by the lockstep flows
- */
-void
-update_meas_list_quiet( struct wfmeas *head ,
-			struct wfmeas *curr ,
-			double *red ,
-			const double new_plaq ,
-			const double t ,
-			const struct site *lat ) ;
-
-/**
-   @fn void print_flow_lockstep( const struct wfmeas *W , const GLU_bool measW , const struct wfmeas *Z , const GLU_bool measZ , const double err , const double delta_t )
-   @brief prints the Wilson and Zeuthen lockstep measurements at one flow time on one line
-   the Zeuthen values are labelled {p_z} {q_z} {Gt_z} {GtP_z}, if only one flow
-   was measured (the other has stopped) its usual [WFLOW] or [ZFLOW] line is printed
- */
-void
-print_flow_lockstep( const struct wfmeas *W ,
-		     const GLU_bool measW ,
-		     const struct wfmeas *Z ,
-		     const GLU_bool measZ ,
-		     const double err ,
-		     const double delta_t ) ;
 
 #endif

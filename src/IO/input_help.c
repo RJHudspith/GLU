@@ -300,10 +300,8 @@ smeartype_types( void )
 	   "of the flow equation using LOG links\n" ) ;
   fprintf( stdout , "          = ADAPTWFLOW_STOUT - Adaptive RK3 integration "
 	   "of the flow equation using STOUT links\n" ) ;
-  fprintf( stdout , "          = ADAPTWFLOW_ZEUTHEN - as ADAPTWFLOW_STOUT, "
-	   "then additionally an adaptive RK3 Zeuthen flow of the same config\n" ) ;
-  fprintf( stdout , "          = ADAPTWFLOW_ZEUTHEN_LOCKSTEP - as ADAPTWFLOW_ZEUTHEN "
-	   "but both flows are integrated together with a common step size\n" ) ;
+  fprintf( stdout , "          = ADAPTZFLOW_STOUT - Adaptive RK3 integration "
+	   "of the (Zeuthen) flow equation using STOUT links\n" ) ;
   fprintf( stdout , "          = APE              - APE smearing U' = ( 1 - "
 	   "\\alpha ) U + \\sum staples \n" ) ;
   fprintf( stdout , "          = HEX              - Hypercubically blocked, "
@@ -320,10 +318,8 @@ smeartype_types( void )
 	   "flow equation using LOG links\n" ) ;
   fprintf( stdout , "          = WFLOW_STOUT      - RK3 integration of the "
 	   "flow equation using STOUT links\n" ) ;
-  fprintf( stdout , "          = WFLOW_ZEUTHEN    - as WFLOW_STOUT, then "
-	   "additionally an RK3 Zeuthen flow of the same config\n" ) ;
-  fprintf( stdout , "          = WFLOW_ZEUTHEN_LOCKSTEP - as WFLOW_ZEUTHEN but "
-	   "both flows are integrated together, measured at the same flow times\n" ) ;
+  fprintf( stdout , "          = ZFLOW_STOUT      - RK3 integration of the "
+	   "(Zeuthen) flow equation using STOUT links\n" ) ;
   fprintf( stdout , "          = {ALL ELSE}       - Do nothing\n" ) ;
   fprintf( stdout , "\n*caution* Hypercubically blocked variants for ND > 4 "
 	   "use a very slow recursive definition\n" ) ;

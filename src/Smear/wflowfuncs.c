@@ -79,8 +79,8 @@ wflow_w0s( size_t *n )
 static double
 list_max( const double *l , const size_t n )
 {
-  double m = l[0] ;
   size_t i ;
+  double m = l[0] ;
   for( i = 1 ; i < n ; i++ ) { if( l[i] > m ) m = l[i] ; }
   return m ;
 }
@@ -92,7 +92,7 @@ wflow_keep_going( const double wapprox ,
 		  const double flow ,
 		  const double wfac )
 {
-  size_t nt , nw ;
+  size_t nt = NT0S , nw = NW0S ;
   const double tmax = list_max( wflow_t0s( &nt ) , nt ) ;
   const double wmax = list_max( wflow_w0s( &nw ) , nw ) ;
   return ( wapprox < wmax*wfac || flow < tmax*1.05 ) ? GLU_TRUE : GLU_FALSE ;
@@ -120,7 +120,16 @@ static wflow_force FLOW_FORCE = WFLOW_FORCE_STANDARD ;
 void
 set_wflow_force( const wflow_force force )
 {
-  FLOW_FORCE = force ;
+  if( force != FLOW_FORCE ) {
+    // zeuthen -> standard
+    if( force == WFLOW_FORCE_STANDARD ) {
+      fprintf( stdout , "[WFLOW] force set ZEUTHEN -> STANDARD\n" ) ;
+    // standard -> zeuthen
+    } else {
+      fprintf( stdout , "[WFLOW] force set STANDARD -> ZEUTHEN\n" ) ;
+    }
+    FLOW_FORCE = force ;
+  }
 }
 
 // get the flow force
@@ -314,94 +323,6 @@ Hermitian_proj_full( GLU_complex H[ NCNC ] ,
   return ;
 }
 
-#ifdef ZEUTHEN_STAPLE_CACHE
-#ifndef LWSCHED
-  #define LWSCHED schedule(static)
-#endif
-
-// LW (c0 = 5/3 , c1 = -1/12) staple sum for every link, written into WF.F
-//
-// For the mu-links and each nu != mu the 1x1 staples
-//   S+(y) = U_nu(y) U_mu(y+nu) U_nu(y+mu)^+
-//   S-(y) = U_nu(y-nu)^+ U_mu(y-nu) U_nu(y-nu+mu)
-// are computed once and stored, then all six 2x1 rectangles of the link
-// (x,mu) in the (mu,nu) plane are built out of them
-//   long in mu  :: P(x) U_mu(x+mu)^+ + U_mu(x-mu)^+ P(x-mu) ,
-//                  P(y) = S+(y) S+(y+mu) + S-(y) S-(y+mu)
-//   long in nu  :: U_nu(x) S+(x+nu) U_nu(x+mu)^+ + U_nu(x-nu)^+ S-(x-nu) U_nu(x+mu-nu)
-// which is 12 multiplies per link and plane instead of the 28 of
-// all_staples_LW(). The three nu != mu are done together so each direction
-// mu needs only three sweeps over the lattice. Equal to all_staples_LW() up
-// to rounding. WF.S holds S+,S-,P for the three nu (9 matrices per site)
-static void
-LW_staple_field( struct wflow_temps WF ,
-		 const struct site *__restrict lat )
-{
-  const double c0 = 5.0/3.0 , c1 = -1.0/12.0 ;
-  size_t i , mu ;
-  for( mu = 0 ; mu < ND ; mu++ ) {
-    size_t nus[ ND-1 ] , j , nn = 0 ;
-    for( j = 0 ; j < ND ; j++ ) { if( j != mu ) nus[ nn++ ] = j ; }
-    // 1x1 staples S+ -> S[3j] and S- -> S[3j+1]
-#pragma omp for private(i) LWSCHED
-    for( i = 0 ; i < LVOLUME ; i++ ) {
-      const size_t ypm = lat[i].neighbor[mu] ;
-      size_t j ;
-      for( j = 0 ; j < ND-1 ; j++ ) {
-	const size_t nu = nus[j] ;
-	const size_t ypn = lat[i].neighbor[nu] ;
-	const size_t ymn = lat[i].back[nu] ;
-	const size_t ymnpm = lat[ymn].neighbor[mu] ;
-	multabcdag_suNC( WF.S[i].O[3*j] , lat[i].O[nu] , lat[ypn].O[mu] , lat[ypm].O[nu] ) ;
-	multadagbc_suNC( WF.S[i].O[3*j+1] , lat[ymn].O[nu] , lat[ymn].O[mu] , lat[ymnpm].O[nu] ) ;
-      }
-    }
-    // P(y) = S+(y) S+(y+mu) + S-(y) S-(y+mu) -> S[3j+2]
-#pragma omp for private(i) LWSCHED
-    for( i = 0 ; i < LVOLUME ; i++ ) {
-      GLU_complex a[ NCNC ] GLUalign ;
-      const size_t ypm = lat[i].neighbor[mu] ;
-      size_t j ;
-      for( j = 0 ; j < ND-1 ; j++ ) {
-	multab_suNC( WF.S[i].O[3*j+2] , WF.S[i].O[3*j] , WF.S[ypm].O[3*j] ) ;
-	multab_suNC( a , WF.S[i].O[3*j+1] , WF.S[ypm].O[3*j+1] ) ;
-	a_plus_b( WF.S[i].O[3*j+2] , a ) ;
-      }
-    }
-    // c0 * plaquettes + c1 * rectangles for the mu-link staple
-#pragma omp for private(i) LWSCHED
-    for( i = 0 ; i < LVOLUME ; i++ ) {
-      GLU_complex a[ NCNC ] GLUalign , b[ NCNC ] GLUalign , rect[ NCNC ] GLUalign ;
-      const size_t xpm = lat[i].neighbor[mu] ;
-      const size_t xmm = lat[i].back[mu] ;
-      size_t j , k ;
-      zero_mat( WF.F[i].O[mu] ) ;
-      for( j = 0 ; j < ND-1 ; j++ ) {
-	const size_t nu = nus[j] ;
-	const size_t xpn = lat[i].neighbor[nu] ;
-	const size_t xmn = lat[i].back[nu] ;
-	const size_t xpmmn = lat[xmn].neighbor[mu] ;
-	// long in mu, forwards and backwards
-	multab_dag( rect , WF.S[i].O[3*j+2] , lat[xpm].O[mu] ) ;
-	multabdag( a , lat[xmm].O[mu] , WF.S[xmm].O[3*j+2] ) ;
-	a_plus_b( rect , a ) ;
-	// long in nu, up and down
-	multab_suNC( a , lat[i].O[nu] , WF.S[xpn].O[3*j] ) ;
-	multab_dag_suNC( b , a , lat[xpm].O[nu] ) ;
-	a_plus_b( rect , b ) ;
-	multabdag_suNC( a , lat[xmn].O[nu] , WF.S[xmn].O[3*j+1] ) ;
-	multab_suNC( b , a , lat[xpmmn].O[nu] ) ;
-	a_plus_b( rect , b ) ;
-	for( k = 0 ; k < NCNC ; k++ ) {
-	  WF.F[i].O[mu][k] += c0 * ( WF.S[i].O[3*j][k] + WF.S[i].O[3*j+1][k] ) + c1 * rect[k] ;
-	}
-      }
-    }
-  }
-  return ;
-}
-#endif
-
 // Zeuthen flow RK3 step, eq. (5)/(6) of the notes and arXiv:1508.05552
 //
 // F^{ZTH}_mu(x) = 5/6 F^{LW}_mu(x) 
@@ -421,54 +342,49 @@ RK3step_zeuthen( struct wflow_temps WF ,
 				  const GLU_complex link[ NCNC ] , 
 				  const double smear_alpha ) )
 {
+  const double c0 = 5./6. , c1 = 1./12. ;
   size_t i , mu ;
   // LW force F^{LW}_mu(x) as a traceless Hermitian NCxNC matrix
-#ifndef ZEUTHEN_STAPLE_CACHE
   // per-link LW staple, reads only the gauge field. By default the factored
   // form (61 multiplies per link), -DZEUTHEN_STAPLE_DIRECT gives the plain
   // sum of all paths (84 multiplies)
-#pragma omp for private(i) collapse(2) SCHED 
+#pragma omp for private(i) collapse(2)
   for( i = 0 ; i < LVOLUME ; i++ ) {
     for( mu = 0 ; mu < ND ; mu++ ) {
       GLU_complex staple[ NCNC ] GLUalign , temp[ NCNC ] GLUalign ;
-      #ifdef ZEUTHEN_STAPLE_DIRECT
-      all_staples_LW( staple , lat , i , mu , ND ) ;
-      #else
       all_staples_LW_fact( staple , lat , i , mu , ND ) ;
-      #endif
       multab_dag( temp , staple , lat[i].O[mu] ) ; 
       Hermitian_proj_full( WF.F[i].O[mu] , temp ) ;
     }
   }
-#else
-  LW_staple_field( WF , lat ) ;
-#pragma omp for private(i) collapse(2) SCHED 
-  for( i = 0 ; i < LVOLUME ; i++ ) {
-    for( mu = 0 ; mu < ND ; mu++ ) {
-      GLU_complex temp[ NCNC ] GLUalign ;
-      multab_dag( temp , WF.F[i].O[mu] , lat[i].O[mu] ) ; 
-      Hermitian_proj_full( WF.F[i].O[mu] , temp ) ;
-    }
-  }
-#endif
   // form the Zeuthen force, accumulate into Z and step the links
-#pragma omp for private(i) collapse(2) SCHED 
+#pragma omp for private(i) collapse(2)
   for( i = 0 ; i < LVOLUME ; i++ ) {
     for( mu = 0 ; mu < ND ; mu++ ) {
       GLU_complex G[ NCNC ] GLUalign , a[ NCNC ] GLUalign , b[ NCNC ] GLUalign ;
       GLU_complex short_staple[ HERMSIZE ] GLUalign ;
-      const size_t fwd = lat[i].neighbor[mu] ;
-      const size_t bck = lat[i].back[mu] ;
-      size_t k ;
+      const size_t fwd = lat[i].neighbor[mu] , bck = lat[i].back[mu] ;
       // U_mu(x) F_mu(x+mu) U_mu(x)^dagger
       multab( a , lat[i].O[mu] , WF.F[fwd].O[mu] ) ;
       multab_dag( G , a , lat[i].O[mu] ) ;
       // U_mu(x-mu)^dagger F_mu(x-mu) U_mu(x-mu)
       multabdag( a , lat[bck].O[mu] , WF.F[bck].O[mu] ) ;
       multab( b , a , lat[bck].O[mu] ) ;
+      #if (NC==3)
+      G[0] = c0 * WF.F[i].O[mu][0] + c1 * ( G[0] + b[0] ) ;
+      G[1] = c0 * WF.F[i].O[mu][1] + c1 * ( G[1] + b[1] ) ;
+      G[2] = c0 * WF.F[i].O[mu][2] + c1 * ( G[2] + b[2] ) ;
+      G[3] = c0 * WF.F[i].O[mu][3] + c1 * ( G[3] + b[3] ) ;
+      G[4] = c0 * WF.F[i].O[mu][4] + c1 * ( G[4] + b[4] ) ;
+      G[5] = c0 * WF.F[i].O[mu][5] + c1 * ( G[5] + b[5] ) ;
+      G[6] = c0 * WF.F[i].O[mu][6] + c1 * ( G[6] + b[6] ) ;
+      G[7] = c0 * WF.F[i].O[mu][7] + c1 * ( G[7] + b[7] ) ;
+      G[8] = c0 * WF.F[i].O[mu][8] + c1 * ( G[8] + b[8] ) ;
+      #else
       for( k = 0 ; k < NCNC ; k++ ) {
-	G[k] = ( 5.0/6.0 ) * WF.F[i].O[mu][k] + ( 1.0/12.0 ) * ( G[k] + b[k] ) ;
+	G[k] = c0 * WF.F[i].O[mu][k] + c1 * ( G[k] + b[k] ) ;
       }
+      #endif
       make_short_log( short_staple , G ) ;
       set_zmatrix( WF.Z , short_staple , multiplier , i , mu ) ;
       project( WF.lat2[i].O[mu] , WF.Z[i].O[mu] , lat[i].O[mu] , delta_t ) ;
@@ -633,9 +549,6 @@ allocate_WF( struct wflow_temps *WF ,
 {
   WF->lat2 = NULL ; WF->lat3 = NULL ; WF->lat4 = NULL ; WF->Z = NULL ;
   WF->F = NULL ; WF->lat_two = NULL ; WF->red = NULL ;
-#ifdef ZEUTHEN_STAPLE_CACHE
-  WF->S = NULL ;
-#endif
   // the temporaries integrate whichever force is currently set
   WF->force = FLOW_FORCE ;
   int FLAG = GLU_SUCCESS ;
@@ -646,11 +559,7 @@ allocate_WF( struct wflow_temps *WF ,
 	       "(non memory-cheap) temporaries\n" ) ;
       return GLU_FAILURE ;
     }
-    if( ( WF->F = allocate_s_site( LVOLUME , ND , NCNC ) ) == NULL
-#ifdef ZEUTHEN_STAPLE_CACHE
-	|| ( WF->S = allocate_s_site( LVOLUME , 3*(ND-1) , NCNC ) ) == NULL
-#endif
-	) {
+    if( ( WF->F = allocate_s_site( LVOLUME , ND , NCNC ) ) == NULL ) {
       fprintf( stderr , "[ZFLOW] Zeuthen force allocation failure \n" ) ;
       FLAG = GLU_FAILURE ;
     }
@@ -699,12 +608,6 @@ free_WF( struct wflow_temps *WF ,
     free_s_site( WF->F , LVOLUME , ND ) ;
     WF -> F = NULL ;
   }
-#ifdef ZEUTHEN_STAPLE_CACHE
-  if( WF -> S != NULL ) {
-    free_s_site( WF->S , LVOLUME , 3*(ND-1) ) ;
-    WF -> S = NULL ;
-  }
-#endif
   if( WF -> red != NULL ) {
     free( WF->red ) ;
   }
@@ -892,16 +795,18 @@ step_distance( struct site *__restrict lat ,
     }
   }
   // flow forwards one fictitious timestep
-  if( WF.force == WFLOW_FORCE_ZEUTHEN ) {
+  switch( WF.force ) {
+  case WFLOW_FORCE_ZEUTHEN :
     RK3step_zeuthen( WF , lat , mseventeenOthsix , rk1 , project ) ;
     RK3step_zeuthen( WF , lat , eightOnine       , rk2 , project ) ;
     RK3step_zeuthen( WF , lat , mthreeOfour      , rk3 , project ) ;
     return ;
+  case WFLOW_FORCE_STANDARD :
+    RK3step( WF , lat , mseventeenOthsix , rk1 , SM_TYPE , project ) ;
+    RK3step( WF , lat , eightOnine       , rk2 , SM_TYPE , project ) ;
+    RK3step( WF , lat , mthreeOfour      , rk3 , SM_TYPE , project ) ;
+    return ;
   }
-  RK3step( WF , lat , mseventeenOthsix , rk1 , SM_TYPE , project ) ;
-  RK3step( WF , lat , eightOnine       , rk2 , SM_TYPE , project ) ;
-  RK3step( WF , lat , mthreeOfour      , rk3 , SM_TYPE , project ) ;
-  return ;
 }
 
 // perform a usual step
@@ -934,65 +839,6 @@ step_distance_memcheap( struct site *__restrict lat ,
   RK3step_memcheap( WF , lat , mseventeenOthsix , rk1 , SM_TYPE , project ) ;
   RK3step_memcheap( WF , lat , eightOnine       , rk2 , SM_TYPE , project ) ;
   RK3step_memcheap( WF , lat , mthreeOfour      , rk3 , SM_TYPE , project ) ;
-  return ;
-}
-
-// print the Wilson and Zeuthen measurements of a lockstep flow at the same
-// flow time on one line tagged [WZFLOW], the Zeuthen ones as {p_z} {q_z} {Gt_z} {GtP_z}.
-// if only one of the flows was measured it gets its usual line
-void
-print_flow_lockstep( const struct wfmeas *W ,
-		     const GLU_bool measW ,
-		     const struct wfmeas *Z ,
-		     const GLU_bool measZ ,
-		     const double err ,
-		     const double delta_t )
-{
-#pragma omp master
-  {
-    if( measW == GLU_TRUE && measZ == GLU_TRUE ) {
-      fprintf( stdout , "[%s] {err} %1.3e {t} %f {dt} %g " ,
-	       delta_t < 0 ? "WZFLOW-TSTOP" : "WZFLOW" , err , W -> time , delta_t ) ;
-      fprintf( stdout , "{p} %g {q} %g {Gt} %g {GtP} %g "
-	       "{p_z} %g {q_z} %g {Gt_z} %g {GtP_z} %g\n" ,
-	       W -> avplaq , W -> qtop , W -> Gt ,
-	       W -> time * W -> time * 32 * ( 1 - W -> avplaq ) ,
-	       Z -> avplaq , Z -> qtop , Z -> Gt ,
-	       Z -> time * Z -> time * 32 * ( 1 - Z -> avplaq ) ) ;
-    } else if( measW == GLU_TRUE ) {
-      print_flow( W , err , delta_t , WFLOW_FORCE_STANDARD ) ;
-    } else if( measZ == GLU_TRUE ) {
-      print_flow( Z , err , delta_t , WFLOW_FORCE_ZEUTHEN ) ;
-    }
-  }
-  return ;
-}
-
-// updates the measurement linked list without printing
-void
-update_meas_list_quiet( struct wfmeas *head ,
-			struct wfmeas *curr ,
-			double *red ,
-			const double new_plaq ,
-			const double t ,
-			const struct site *lat )
-{
-  // compute field strength tensor
-  compute_Gmunu_th( red , lat ) ;
-  double GT = 0.0 , Q = 0.0 ;
-  size_t i ;
-  for( i = 0 ; i < Latt.Nthreads ; i++ ) {
-    GT += red[ 0 + CLINE*i ] ;
-    Q  += red[ 1 + CLINE*i ] ;
-  }
-  GT /= 16*LVOLUME ;
-  Q *= -0.001583143494411527678811 ;
-  
-  curr -> time   = t ;
-  curr -> Gt     = curr -> time * curr -> time * GT ;
-  curr -> qtop   = Q ;
-  curr -> avplaq = new_plaq ; 
-  curr -> next = head ;
   return ;
 }
 

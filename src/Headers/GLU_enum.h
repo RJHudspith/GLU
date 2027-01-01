@@ -154,10 +154,9 @@ typedef enum
     SM_WFLOW_LOG ,
     SM_ADAPTWFLOW_STOUT , 
     SM_ADAPTWFLOW_LOG ,
-    SM_WFLOW_ZEUTHEN ,
-    SM_ADAPTWFLOW_ZEUTHEN ,
-    SM_WFLOW_ZEUTHEN_LOCKSTEP ,
-    SM_ADAPTWFLOW_ZEUTHEN_LOCKSTEP } smearing_types ;
+    SM_ZFLOW_STOUT ,
+    SM_ADAPTZFLOW_STOUT
+  } smearing_types ;
 
 /**
    @enum wflow_force

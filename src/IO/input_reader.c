@@ -580,14 +580,10 @@ smearing_info( struct sm_info *SMINFO )
       SMINFO -> type = SM_ADAPTWFLOW_LOG ;
     } else if( are_equal( INPUT[type_idx].VALUE , "ADAPTWFLOW_STOUT" ) ) {
       SMINFO -> type = SM_ADAPTWFLOW_STOUT ;
-    } else if( are_equal( INPUT[type_idx].VALUE , "WFLOW_ZEUTHEN" ) ) {
-      SMINFO -> type = SM_WFLOW_ZEUTHEN ;
-    } else if( are_equal( INPUT[type_idx].VALUE , "ADAPTWFLOW_ZEUTHEN" ) ) {
-      SMINFO -> type = SM_ADAPTWFLOW_ZEUTHEN ;
-    } else if( are_equal( INPUT[type_idx].VALUE , "WFLOW_ZEUTHEN_LOCKSTEP" ) ) {
-      SMINFO -> type = SM_WFLOW_ZEUTHEN_LOCKSTEP ;
-    } else if( are_equal( INPUT[type_idx].VALUE , "ADAPTWFLOW_ZEUTHEN_LOCKSTEP" ) ) {
-      SMINFO -> type = SM_ADAPTWFLOW_ZEUTHEN_LOCKSTEP ;
+    } else if( are_equal( INPUT[type_idx].VALUE , "ZFLOW_STOUT" ) ) {
+      SMINFO -> type = SM_ZFLOW_STOUT ;
+    } else if( are_equal( INPUT[type_idx].VALUE , "ADAPTZFLOW_STOUT" ) ) {
+      SMINFO -> type = SM_ADAPTZFLOW_STOUT ;
     } else {
       fprintf( stderr , "[IO] Unrecognised Type [%s] "
 	       "Defaulting to No Smearing \n" , INPUT[type_idx].VALUE ) ;
