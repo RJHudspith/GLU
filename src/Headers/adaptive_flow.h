@@ -39,4 +39,20 @@ flow_adaptive_RK3( struct site *__restrict lat ,
 		   const int SIGN ,
 		   const smearing_types SM_TYPE ) ;
 
+/**
+   @fn int flow_adaptive_RK3_lockstep( struct site *__restrict latW , struct site *__restrict latZ , const size_t smiters , const int SIGN )
+   @brief adaptive RK3 Wilson(STOUT) and Zeuthen flows integrated together with a common step size
+   @param latW :: gauge field flowed with the standard (Wilson) force
+   @param latZ :: gauge field flowed with the Zeuthen force
+   @param smiters :: maximum number of steps
+   @param SIGN :: of type #GLU_direction
+   The step size is set by the larger of the two flows' error estimates and
+   fine measurements are taken around t_0 and w_0 of either flow
+ **/
+int
+flow_adaptive_RK3_lockstep( struct site *__restrict latW , 
+			    struct site *__restrict latZ , 
+			    const size_t smiters ,
+			    const int SIGN ) ;
+
 #endif

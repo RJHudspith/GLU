@@ -39,4 +39,20 @@ flow_RK3( struct site *__restrict lat ,
 	  const smearing_types SM_TYPE ,
 	  const GLU_bool memcheap ) ;
 
+/**
+   @fn int flow_RK3_lockstep( struct site *__restrict latW , struct site *__restrict latZ , const size_t smiters , const int SIGN )
+   @brief fixed stepsize RK3 Wilson(STOUT) and Zeuthen flows integrated together
+   @param latW :: gauge field flowed with the standard (Wilson) force
+   @param latZ :: gauge field flowed with the Zeuthen force
+   @param smiters :: maximum number of steps
+   @param SIGN :: of type #GLU_direction
+   Each flow stops under the same conditions as in flow_RK3(), measurements are
+   printed at the same flow times with the [WFLOW] and [ZFLOW] tags
+ **/
+int
+flow_RK3_lockstep( struct site *__restrict latW ,
+		   struct site *__restrict latZ ,
+		   const size_t smiters ,
+		   const int SIGN ) ;
+
 #endif
